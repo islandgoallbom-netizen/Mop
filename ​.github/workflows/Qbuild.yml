@@ -1,0 +1,55 @@
+name: Build Bong Mod PRX
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Extract archive
+        run: |
+          set -e
+          mkdir -p work/project/the_bong_mod dist
+          unzip -q the_bong_mod.zip -d work/project/the_bong_mod
+          find work/project/the_bong_mod -maxdepth 4 -ls
+
+      - name: Install toolchain and GoldHEN SDK
+        run: |
+          set -eo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make
+          curl -fsSL https://github.com/illusion0001/OpenOrbis-PS4-Toolchain/releases/latest/download/toolchain.tar.gz | tar xz -C "$RUNNER_TEMP"
+          echo "OO_PS4_TOOLCHAIN=$RUNNER_TEMP/OpenOrbis/PS4Toolchain" >> "$GITHUB_ENV"
+          export OO_PS4_TOOLCHAIN="$RUNNER_TEMP/OpenOrbis/PS4Toolchain"
+          git clone --depth 1 https://github.com/GoldHEN/GoldHEN_Plugins_SDK "$RUNNER_TEMP/SDK"
+          make -C "$RUNNER_TEMP/SDK"
+          echo "GOLDHEN_SDK=$RUNNER_TEMP/SDK" >> "$GITHUB_ENV"
+
+      - name: Build PRX
+        run: |
+          set -e
+          MAKEFILE_PATH=$(find work/project/the_bong_mod -maxdepth 5 -name "Makefile" | head -n 1)
+          echo "MAKEFILE_PATH=${MAKEFILE_PATH:-NOT_FOUND}"
+          if [ -z "$MAKEFILE_PATH" ]; then
+            echo "No Makefile found inside the_bong_mod.zip"
+            exit 1
+          fi
+          MOD_DIR=$(dirname "$MAKEFILE_PATH")
+          make -C "$MOD_DIR" -j"$(nproc)"
+          find work/project/the_bong_mod -type f \( -name "*.prx" -o -name "*.sprx" -o -name "*.elf" \) -exec cp -v {} dist/ \;
+          ls -la dist
+
+      - name: Upload artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bong-mod-build
+          path: dist/
+          if-no-files-found: warn
